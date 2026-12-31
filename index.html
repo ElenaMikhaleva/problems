@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мой задачник</title>
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f7f6f3;--ink:#181a20;--cell:#e8e6e1;--ok:#2f8f6b;--slip:#f2b430;--no:#e4572e}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#17181c;--ink:#f1efea;--cell:#2b2d34}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Golos Text",system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:32px 18px 60px}
+h1{font-size:clamp(3rem,11vw,6rem);line-height:.95;font-weight:600;letter-spacing:-.03em;margin:0 0 24px}
+h2{font-size:1.8rem;font-weight:600;margin:40px 0 8px;border-top:2px solid var(--ink);padding-top:12px}
+h3{font-size:1rem;font-weight:400;margin:18px 0 8px}
+button,input,.file{font:inherit;color:inherit;background:none;border:1px solid var(--ink);border-radius:99px;padding:6px 14px}
+button,.file{cursor:pointer}
+input{border-radius:8px;min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;align-items:center}
+[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:5px}
+.n{aspect-ratio:1;border:0;border-radius:6px;padding:0;background:var(--cell)}
+.n[data-s="1"]{background:var(--ok);color:#fff}
+.n[data-s="2"]{background:var(--slip);color:#181a20}
+.n[data-s="3"]{background:var(--no);color:#fff}
+.del{border:0;text-decoration:underline;padding:0 6px}
+details{margin-top:48px}
+summary{cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+<h1>Мой задачник</h1>
+<p>Нажимайте на номер: зелёный — решила, жёлтый — мелкая ошибка, красный — не понимаю.</p>
+<div class="row" id="views"></div>
+<div class="row" id="filter"></div>
+<div class="row" id="status"></div>
+<div id="out"></div>
+
+<details id="add">
+<summary>Добавить задачи</summary>
+<form class="row" id="form">
+<input name="book" placeholder="Учебник" required>
+<input name="topic" placeholder="Тема" required>
+<input name="from" type="number" min="1" placeholder="С №" required>
+<input name="to" type="number" min="1" placeholder="По №" required>
+<button>Добавить</button>
+</form>
+<p id="msg" role="status"></p>
+</details>
+
+<div class="row">
+<button id="save">Скачать копию</button>
+<label class="file">Загрузить копию <input id="load" type="file" accept=".json" hidden></label>
+</div>
+</main>
+<script>
+const KEY="zadachnik";
+let data={books:{},marks:{}},byTopic=true,pick="",only=null;
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.books&&s.marks)data=s}catch(e){}
+const store=()=>{try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){msg.textContent="Не получилось сохранить в браузере. Скачайте копию."}};
+const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e};
+function tab(box,text,on,fn){const b=el("button",text);b.type="button";b.setAttribute("aria-pressed",on);b.onclick=()=>{fn();draw()};box.append(b)}
+
+function draw(){
+  views.textContent=filter.textContent=status.textContent=out.textContent="";
+  const books=Object.keys(data.books);
+  const topics=[...new Set(books.flatMap(b=>Object.keys(data.books[b])))];
+  if(!books.length){out.append(el("p","Пока пусто. Добавьте первые задачи ниже."));add.open=true;return}
+  tab(views,"По темам",byTopic,()=>{byTopic=true;pick=""});
+  tab(views,"По учебникам",!byTopic,()=>{byTopic=false;pick=""});
+  const list=byTopic?topics:books;
+  if(!list.includes(pick))pick=list[0];
+  list.forEach(x=>tab(filter,x,x===pick,()=>pick=x));
+  [["Все",null],["Не решала",0],["Решила",1],["Мелкая ошибка",2],["Не понимаю",3]]
+    .forEach(([name,v])=>tab(status,name,only===v,()=>only=v));
+  out.append(el("h2",pick));
+  (byTopic?books:topics).forEach(x=>{
+    const book=byTopic?x:pick,topic=byTopic?pick:x,nums=data.books[book][topic];
+    if(!nums)return;
+    const g=el("div","","grid");
+    nums.forEach(i=>{
+      const k=JSON.stringify([book,topic,i]);
+      if(only!==null&&(data.marks[k]||0)!==only)return;
+      const b=el("button",i,"n");
+      const paint=()=>{const s=data.marks[k]||0;b.dataset.s=s;b.setAttribute("aria-label","№ "+i+", "+["не решала","решила","мелкая ошибка","не понимаю"][s])};
+      b.onclick=()=>{data.marks[k]=((data.marks[k]||0)+1)%4;paint();store()};
+      paint();g.append(b);
+    });
+    const title=el("h3",x+" ");
+    const del=el("button","удалить","del");
+    del.onclick=()=>{
+      if(!confirm("Удалить «"+topic+"» из «"+book+"» вместе с отметками?"))return;
+      data.books[book][topic].forEach(i=>delete data.marks[JSON.stringify([book,topic,i])]);
+      delete data.books[book][topic];
+      if(!Object.keys(data.books[book]).length)delete data.books[book];
+      store();draw();
+    };
+    title.append(del);
+    out.append(title,g);
+  });
+}
+
+form.onsubmit=e=>{
+  e.preventDefault();
+  const f=new FormData(form),book=f.get("book").trim(),topic=f.get("topic").trim();
+  const from=+f.get("from"),to=+f.get("to");
+  if(!book||!topic||!Number.isInteger(from)||!Number.isInteger(to)||to<from||to-from>999){msg.textContent="Проверьте названия и номера.";return}
+  const t=data.books[book]||(data.books[book]={});
+  const set=new Set(t[topic]||[]);
+  for(let i=from;i<=to;i++)set.add(i);
+  t[topic]=[...set].sort((a,b)=>a-b);
+  msg.textContent="Добавлено.";
+  pick=byTopic?topic:book;
+  store();draw();
+};
+
+save.onclick=()=>{
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:"application/json"}));
+  a.download="zadachnik.json";
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+
+load.onchange=async()=>{
+  try{
+    const s=JSON.parse(await load.files[0].text());
+    if(!s.books||!s.marks)throw 0;
+    if(Object.keys(data.books).length&&!confirm("Заменить текущие данные копией?"))return;
+    data=s;store();draw();
+  }catch(e){alert("Этот файл не похож на копию задачника.")}
+  finally{load.value=""}
+};
+draw();
+</script>
+</body>
+</html>
